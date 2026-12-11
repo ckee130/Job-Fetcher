@@ -72,6 +72,16 @@ function isHiringCafeHost(url) {
   }
 }
 
+/** Hiring Cafe click-tracker that 302s to the real employer apply URL. */
+function isHiringCafeApplyClick(url) {
+  try {
+    const u = new URL(url);
+    return isHiringCafeHost(url) && /\/applyclick\//i.test(u.pathname);
+  } catch {
+    return /hiringcafe\.com\/applyclick\//i.test(url || "");
+  }
+}
+
 function isExternal(url) {
   try {
     const u = new URL(url);
@@ -507,10 +517,13 @@ async function resolveBuiltinJob(job) {
 
 function readHiringCafeApply() {
   const html = document.documentElement?.innerHTML || "";
-  const raw = html.match(/"apply_url"\s*:\s*"((?:\\.|[^"\\])*)"/);
-  const applyUrl = raw?.[1]?.replace(/\\\//g, "/").replace(/\\u0026/g, "&") || "";
+  const raw =
+    html.match(/"apply_url"\s*:\s*"((?:\\.|[^"\\])*)"/) ||
+    html.match(/"applyUrl"\s*:\s*"((?:\\.|[^"\\])*)"/);
+  let applyUrl = raw?.[1]?.replace(/\\\//g, "/").replace(/\\u0026/g, "&") || "";
+  if (applyUrl.startsWith("/")) applyUrl = `https://hiringcafe.com${applyUrl}`;
   const link = [...document.querySelectorAll("a")].find((anchor) =>
-    /apply directly/i.test(anchor.innerText || ""),
+    /apply directly|apply on company|company site|view job/i.test(anchor.innerText || ""),
   );
   return { applyUrl, href: link?.href || "" };
 }
@@ -519,7 +532,56 @@ function isEmployerUrl(url) {
   return isExternal(url) && !isHiringCafeHost(url);
 }
 
+/** Follow /applyclick/… to the employer URL without opening the job card page. */
+async function resolveHiringCafeApplyClick(applyClick) {
+  checkStop();
+  try {
+    const response = await fetch(applyClick, {
+      method: "GET",
+      redirect: "manual",
+      credentials: "include",
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("Location") || "";
+      if (location) {
+        const abs = new URL(location, applyClick).href;
+        if (isEmployerUrl(abs)) return abs;
+      }
+    }
+  } catch {
+    // fall through to a tab redirect
+  }
+
+  checkStop();
+  const tab = await chrome.tabs.create({ url: applyClick, active: false });
+  if (tab.id != null) current?.extraTabs.add(tab.id);
+  try {
+    checkStop();
+    const watch = waitForExternalUrl(tab.id, 15000, isEmployerUrl);
+    await waitForTab(tab.id).catch(() => {});
+    const currentUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || "";
+    if (isEmployerUrl(currentUrl)) return currentUrl;
+    const landed = await watch;
+    if (isEmployerUrl(landed)) return landed;
+    const finalUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || "";
+    return isEmployerUrl(finalUrl) ? finalUrl : "";
+  } finally {
+    if (tab.id != null) {
+      current?.extraTabs.delete(tab.id);
+      await chrome.tabs.remove(tab.id).catch(() => {});
+    }
+  }
+}
+
 async function resolveHiringCafeJob(job) {
+  if (isEmployerUrl(job.jobLink)) return job.jobLink;
+
+  const applyClick = [job.jobLink, job.listingUrl].find((url) => isHiringCafeApplyClick(url));
+  if (applyClick) {
+    const resolved = await resolveHiringCafeApplyClick(applyClick);
+    if (isEmployerUrl(resolved)) return resolved;
+  }
+
   const listing = job.listingUrl || job.jobLink;
   if (!listing || !isHiringCafeHost(listing)) return job.jobLink;
   checkStop();
@@ -533,6 +595,10 @@ async function resolveHiringCafeJob(job) {
       func: readHiringCafeApply,
     });
     const found = injected?.result || {};
+    if (isHiringCafeApplyClick(found.applyUrl)) {
+      const viaClick = await resolveHiringCafeApplyClick(found.applyUrl);
+      if (isEmployerUrl(viaClick)) return viaClick;
+    }
     if (isEmployerUrl(found.applyUrl)) return found.applyUrl;
     if (isEmployerUrl(found.href)) return found.href;
 
@@ -541,7 +607,7 @@ async function resolveHiringCafeJob(job) {
       target: { tabId: tab.id },
       func: () => {
         const control = [...document.querySelectorAll("a, button")].find((node) =>
-          /apply directly/i.test(node.innerText || ""),
+          /apply directly|apply on company|company site/i.test(node.innerText || ""),
         );
         control?.click();
       },

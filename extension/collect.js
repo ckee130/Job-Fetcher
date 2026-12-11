@@ -216,6 +216,51 @@ if (!globalThis.__jobFetcherCollect) {
     );
   }
 
+  function hiringCafeIdJobPart(id, source) {
+    const raw = String(id || "");
+    if (!raw) return "";
+    if (raw.includes("___")) {
+      const parts = raw.split("___").filter(Boolean);
+      return parts[parts.length - 1] || "";
+    }
+    const src = String(source || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rest = src ? raw.replace(new RegExp(`^${src}_+`, "i"), "") : raw;
+    const parts = rest.split(/_+/).filter(Boolean);
+    return parts[parts.length - 1] || "";
+  }
+
+  function hiringCafeEmployerFromHit(hit) {
+    const source = String(hit?.source || "").toLowerCase();
+    const board = String(hit?.board_token || "").trim();
+    const host = String(hit?.apply_host || "").trim().toLowerCase();
+    const jobId = hiringCafeIdJobPart(hit?.id || hit?.objectID, source);
+    if (!jobId || !board) return "";
+
+    if (source === "ashby") {
+      return `https://jobs.ashbyhq.com/${encodeURIComponent(board)}/${jobId}`;
+    }
+    if (source === "grnhse" || source === "greenhouse") {
+      const gh = host.includes("greenhouse.io") ? host : "job-boards.greenhouse.io";
+      return `https://${gh}/${encodeURIComponent(board)}/jobs/${jobId}`;
+    }
+    if (source === "lever") {
+      return `https://jobs.lever.co/${encodeURIComponent(board)}/${jobId}`;
+    }
+    if (source === "smartrecruiters") {
+      return `https://jobs.smartrecruiters.com/${encodeURIComponent(board)}/${jobId}`;
+    }
+    if (source === "bamboohr") {
+      return `https://${encodeURIComponent(board)}.bamboohr.com/careers/${jobId}`;
+    }
+    if (source === "breezy") {
+      return `https://${encodeURIComponent(board)}.breezy.hr/p/${jobId}`;
+    }
+    if (source === "recruitee") {
+      return `https://${encodeURIComponent(board)}.recruitee.com/o/${jobId}`;
+    }
+    return "";
+  }
+
   function jobsFromHiringCafeData() {
     const raw = document.querySelector("#__NEXT_DATA__")?.textContent;
     if (!raw) return [];
@@ -241,7 +286,9 @@ if (!globalThis.__jobFetcherCollect) {
       const company = clean(processed.company_name || hit?.enriched_company_data?.name);
       const req = clean(hit?.requisition_id);
       const listing = (req && slugs.get(req)) || "";
-      const apply = clean(hit?.apply_url);
+      const applyRaw = clean(hit?.apply_url || hit?.applyUrl);
+      // Prefer reconstructed ATS URL; else /applyclick/… for redirect resolve.
+      const apply = hiringCafeEmployerFromHit(hit) || applyRaw;
       const typeRaw = processed.commitment || processed.employment_types;
       const parts = Array.isArray(typeRaw) ? typeRaw : String(typeRaw || "").split(/[,|/]/);
       const types = [];

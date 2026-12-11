@@ -2,7 +2,7 @@
 
 Chrome extension that reads the job search already open in the browser (Hiring Cafe, Built In, JobRight, Dice, or Indeed), checks duplicates, and appends new rows to Google Sheets.
 
-Profiles: **Clinton**, **Nathan**, **Taylor**, **Eric**, **Jay**, **Luke**, **Stout**, **Naim**, **Trey**. Pick the profile in the extension. The open page is the search.
+Profiles: **Clinton**, **Nathan**, **Trey**. Pick the profile in the extension. The open page is the search.
 
 ## Setup
 
@@ -36,20 +36,17 @@ Duplicate checks run before any job page is opened. Built In and Hiring Cafe emp
 
 | Profile | Local path | Match |
 |---------|------------|--------|
-| **Clinton / Nathan / Taylor** | `D:\Remote\CV\{profile}` | CV **filename** contains company |
-| **Eric / Jay / Luke** | `E:\Data\RM\US Resume\Resumes\{profile}` | Company **subfolder** exists |
-| **Stout / Naim / Trey** | — | **Sheet only** (company already on that profile’s tab) |
+| **Clinton / Nathan** | `D:\Remote\CV\{profile}` | CV **filename** contains company |
+| **Trey** | — | **Sheet only** (company already on that profile’s tab) |
 
-Clinton, Nathan, and Taylor check both local CV filenames and companies on their own sheet tab. Clinton and Nathan also skip a job when the same job link is already on each other’s sheet (Job Link column only). Taylor checks only its local CV folder and its own sheet tab. Eric, Jay, and Luke skip the sheet company check and use the local folder only. Stout, Naim, and Trey are sheet-only. Job site filtering (Greenhouse, Ashby, Lever, SmartRecruiters, Workable, Workday, Rippling, or All) is chosen in the extension for every profile.
-
-Example: Jay + company `ABC` → skip if `E:\Data\RM\US Resume\Resumes\Jay\ABC` exists.
+Clinton and Nathan check both local CV filenames and companies on their own sheet tab, and skip a job when the same job link is already on each other’s sheet (Job Link column only). Trey is sheet-only. Job site filtering (Greenhouse, Ashby, Lever, SmartRecruiters, Workable, Workday, Rippling, or All) is chosen in the extension for every profile.
 
 ## Pipeline
 
 1. Read the open search, including later pages
 2. Within-run dedupe (same company / apply URL)
 3. Title filter (manager, director, designer, researcher, leader, VP, owner, security)
-4. Local company check (file or subfolder; skipped for Stout/Naim/Trey) → sheet company check (skipped for Eric/Jay/Luke)
+4. Local company check (filename; skipped for Trey) → sheet company check
 5. Resolve Built In and Hiring Cafe employer links for jobs that will upload
 6. Job site filter (if not All): keep matching employer hosts only · Clinton↔Nathan: skip a job link already on the other sheet · then upload to the profile tab with the date
 

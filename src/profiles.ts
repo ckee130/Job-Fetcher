@@ -17,7 +17,7 @@ export type Profile = {
   /**
    * How local company presence is detected:
    * - filename (default): any file name containing the company
-   * - subdir: a child folder named after the company (Eric/Jay/Luke)
+   * - subdir: a child folder named after the company
    */
   cvMatchMode?: "filename" | "subdir";
   /** When true, skip Google Sheet company dedupe (local check only). */
@@ -35,10 +35,6 @@ function remoteCvDir(profileName: string): string {
   return `D:\\Remote\\CV\\${profileName}`;
 }
 
-function usResumeDir(profileName: string): string {
-  return `E:\\Data\\RM\\US Resume\\Resumes\\${profileName}`;
-}
-
 export const PROFILES = {
   Clinton: {
     name: "Clinton",
@@ -52,42 +48,9 @@ export const PROFILES = {
     cvMatchMode: "filename",
     peerSheetNames: ["Clinton"],
   },
-  Taylor: {
-    name: "Taylor",
-    cvRootDir: remoteCvDir("Taylor"),
-    cvMatchMode: "filename",
-  },
-  Eric: {
-    name: "Eric",
-    cvRootDir: usResumeDir("Eric"),
-    cvMatchMode: "subdir",
-    skipSheetCompanyCheck: true,
-  },
-  Jay: {
-    name: "Jay",
-    cvRootDir: usResumeDir("Jay"),
-    cvMatchMode: "subdir",
-    skipSheetCompanyCheck: true,
-  },
-  Luke: {
-    name: "Luke",
-    cvRootDir: usResumeDir("Luke"),
-    cvMatchMode: "subdir",
-    skipSheetCompanyCheck: true,
-  },
-  Stout: {
-    name: "Stout",
-    /** Sheet company dedupe only — no local CV/folder check. */
-    skipCvCompanyCheck: true,
-  },
-  Naim: {
-    name: "Naim",
-    /** Sheet company dedupe only — no local CV/folder check. */
-    skipCvCompanyCheck: true,
-  },
   Trey: {
     name: "Trey",
-    /** Sheet company dedupe only — no local CV/folder check, no peer sheets. */
+    /** Sheet company dedupe only — no local CV/folder check. */
     skipCvCompanyCheck: true,
   },
 } as const satisfies Record<string, Profile>;
