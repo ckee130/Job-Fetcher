@@ -53,6 +53,11 @@ export const PROFILES = {
     /** Sheet company dedupe only — no local CV/folder check. */
     skipCvCompanyCheck: true,
   },
+  Blake: {
+    name: "Blake",
+    cvRootDir: remoteCvDir("Blake"),
+    cvMatchMode: "filename",
+  },
 } as const satisfies Record<string, Profile>;
 
 export type ProfileName = keyof typeof PROFILES;
