@@ -34,6 +34,7 @@ if (!globalThis.__jobFetcherCollect) {
       source: job.source,
       ...(job.externalId ? { externalId: String(job.externalId) } : {}),
       ...(clean(job.employmentType) ? { employmentType: clean(job.employmentType) } : {}),
+      ...(clean(job.applyHost) ? { applyHost: clean(job.applyHost) } : {}),
     });
   }
 
@@ -304,6 +305,7 @@ if (!globalThis.__jobFetcherCollect) {
         source: "hiringcafe",
         externalId: hit?.id || hit?.objectID || req,
         employmentType: types.join(", "),
+        applyHost: clean(hit?.apply_host || hit?.applyHost),
       });
     }
     return jobs;

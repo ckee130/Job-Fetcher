@@ -60,6 +60,7 @@ function asJob(raw: unknown): JobRecord | null {
   const listingUrl = typeof row.listingUrl === "string" ? row.listingUrl.trim() : "";
   const externalId = typeof row.externalId === "string" ? row.externalId.trim() : "";
   const employmentType = typeof row.employmentType === "string" ? row.employmentType.trim() : "";
+  const applyHost = typeof row.applyHost === "string" ? row.applyHost.trim() : "";
   return {
     company,
     title,
@@ -68,6 +69,7 @@ function asJob(raw: unknown): JobRecord | null {
     ...(listingUrl ? { listingUrl } : {}),
     ...(externalId ? { externalId } : {}),
     ...(employmentType ? { employmentType } : {}),
+    ...(applyHost ? { applyHost } : {}),
   };
 }
 

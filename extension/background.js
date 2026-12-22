@@ -532,6 +532,33 @@ function isEmployerUrl(url) {
   return isExternal(url) && !isHiringCafeHost(url);
 }
 
+const JOB_SITE_HOST_SUFFIXES = {
+  greenhouse: ["greenhouse.io"],
+  ashby: ["ashbyhq.com"],
+  lever: ["lever.co"],
+  smartrecruiters: ["smartrecruiters.com"],
+  workable: ["workable.com"],
+  workday: ["myworkdayjobs.com", "workday.com"],
+  rippling: ["rippling.com"],
+};
+
+function jobSitesAreAll(jobSites) {
+  const selected = (jobSites || []).map((s) => String(s).toLowerCase()).filter(Boolean);
+  return selected.length === 0 || selected.includes("all");
+}
+
+/** True when apply_host is unknown or matches the extension job-site filter. */
+function applyHostAllowedByJobSites(applyHost, jobSites) {
+  if (jobSitesAreAll(jobSites)) return true;
+  const host = String(applyHost || "").toLowerCase().trim();
+  if (!host) return true;
+  const selected = jobSites.map((s) => String(s).toLowerCase());
+  return selected.some((id) => {
+    const suffixes = JOB_SITE_HOST_SUFFIXES[id] || [];
+    return suffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  });
+}
+
 /** Follow /applyclick/… to the employer URL without opening the job card page. */
 async function resolveHiringCafeApplyClick(applyClick) {
   checkStop();
@@ -545,7 +572,7 @@ async function resolveHiringCafeApplyClick(applyClick) {
       const location = response.headers.get("Location") || "";
       if (location) {
         const abs = new URL(location, applyClick).href;
-        if (isEmployerUrl(abs)) return abs;
+        if (isEmployerUrl(abs)) return { url: abs, via: "redirect" };
       }
     }
   } catch {
@@ -560,11 +587,11 @@ async function resolveHiringCafeApplyClick(applyClick) {
     const watch = waitForExternalUrl(tab.id, 15000, isEmployerUrl);
     await waitForTab(tab.id).catch(() => {});
     const currentUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || "";
-    if (isEmployerUrl(currentUrl)) return currentUrl;
+    if (isEmployerUrl(currentUrl)) return { url: currentUrl, via: "tab" };
     const landed = await watch;
-    if (isEmployerUrl(landed)) return landed;
+    if (isEmployerUrl(landed)) return { url: landed, via: "tab" };
     const finalUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || "";
-    return isEmployerUrl(finalUrl) ? finalUrl : "";
+    return isEmployerUrl(finalUrl) ? { url: finalUrl, via: "tab" } : { url: "", via: "" };
   } finally {
     if (tab.id != null) {
       current?.extraTabs.delete(tab.id);
@@ -574,16 +601,16 @@ async function resolveHiringCafeApplyClick(applyClick) {
 }
 
 async function resolveHiringCafeJob(job) {
-  if (isEmployerUrl(job.jobLink)) return job.jobLink;
+  if (isEmployerUrl(job.jobLink)) return { url: job.jobLink, via: "already" };
 
   const applyClick = [job.jobLink, job.listingUrl].find((url) => isHiringCafeApplyClick(url));
   if (applyClick) {
     const resolved = await resolveHiringCafeApplyClick(applyClick);
-    if (isEmployerUrl(resolved)) return resolved;
+    if (isEmployerUrl(resolved.url)) return resolved;
   }
 
   const listing = job.listingUrl || job.jobLink;
-  if (!listing || !isHiringCafeHost(listing)) return job.jobLink;
+  if (!listing || !isHiringCafeHost(listing)) return { url: job.jobLink, via: "" };
   checkStop();
   const tab = await chrome.tabs.create({ url: listing, active: false });
   if (tab.id != null) current?.extraTabs.add(tab.id);
@@ -597,10 +624,10 @@ async function resolveHiringCafeJob(job) {
     const found = injected?.result || {};
     if (isHiringCafeApplyClick(found.applyUrl)) {
       const viaClick = await resolveHiringCafeApplyClick(found.applyUrl);
-      if (isEmployerUrl(viaClick)) return viaClick;
+      if (isEmployerUrl(viaClick.url)) return viaClick;
     }
-    if (isEmployerUrl(found.applyUrl)) return found.applyUrl;
-    if (isEmployerUrl(found.href)) return found.href;
+    if (isEmployerUrl(found.applyUrl)) return { url: found.applyUrl, via: "job-page" };
+    if (isEmployerUrl(found.href)) return { url: found.href, via: "job-page" };
 
     const watch = waitForExternalUrl(tab.id, 12000, isEmployerUrl);
     await chrome.scripting.executeScript({
@@ -613,9 +640,9 @@ async function resolveHiringCafeJob(job) {
       },
     });
     const landed = await watch;
-    if (isEmployerUrl(landed)) return landed;
+    if (isEmployerUrl(landed)) return { url: landed, via: "job-page" };
     const finalUrl = (await chrome.tabs.get(tab.id)).url || "";
-    return isEmployerUrl(finalUrl) ? finalUrl : job.jobLink;
+    return isEmployerUrl(finalUrl) ? { url: finalUrl, via: "job-page" } : { url: job.jobLink, via: "" };
   } finally {
     if (tab.id != null) {
       current?.extraTabs.delete(tab.id);
@@ -624,32 +651,82 @@ async function resolveHiringCafeJob(job) {
   }
 }
 
-async function resolveHiringCafeJobs(jobs) {
-  const pending = jobs.filter((job) => job.source === "hiringcafe" && isHiringCafeHost(job.jobLink));
+async function resolveHiringCafeJobs(jobs, jobSites = ["all"]) {
+  const cafeKeepers = jobs.filter((job) => job.source === "hiringcafe");
+  const alreadyDirect = cafeKeepers.filter((job) => isEmployerUrl(job.jobLink));
+  const stillOnCafe = cafeKeepers.filter((job) => isHiringCafeHost(job.jobLink));
+  const applyClicks = stillOnCafe.filter(
+    (job) => isHiringCafeApplyClick(job.jobLink) || isHiringCafeApplyClick(job.listingUrl || ""),
+  );
+  const jobPages = stillOnCafe.filter(
+    (job) => !isHiringCafeApplyClick(job.jobLink) && !isHiringCafeApplyClick(job.listingUrl || ""),
+  );
+
+  report(
+    `Hiring Cafe: ${cafeKeepers.length} keeper(s) — ${alreadyDirect.length} already have employer URLs, ${stillOnCafe.length} still on Hiring Cafe`,
+  );
+  if (stillOnCafe.length > 0) {
+    report(
+      `Why resolve: Hiring Cafe hides direct ATS links behind /applyclick/… (${applyClicks.length}) or job pages (${jobPages.length})`,
+    );
+  }
+
+  let pending = stillOnCafe;
+  if (!jobSitesAreAll(jobSites)) {
+    const skippedBySite = pending.filter((job) => !applyHostAllowedByJobSites(job.applyHost, jobSites));
+    pending = pending.filter((job) => applyHostAllowedByJobSites(job.applyHost, jobSites));
+    if (skippedBySite.length > 0) {
+      report(
+        `Job site filter: skipped resolving ${skippedBySite.length} (apply host not Greenhouse/Ashby/… selected) — ${pending.length} left`,
+      );
+    }
+  }
+
+  if (pending.length === 0) return;
+
+  report(
+    `Resolving ${pending.length} Hiring Cafe link(s) (prefer redirect; tabs only if redirect fails, up to 3 at a time)…`,
+  );
+
   let done = 0;
+  let viaRedirect = 0;
+  let viaTab = 0;
+  let viaJobPage = 0;
   const concurrency = 3;
   for (let i = 0; i < pending.length; i += concurrency) {
     checkStop();
     const batch = pending.slice(i, i + concurrency);
-    await Promise.all(
+    const results = await Promise.all(
       batch.map(async (job) => {
         let linked = false;
+        let via = "";
         try {
-          const apply = await resolveHiringCafeJob(job);
-          if (isEmployerUrl(apply)) {
-            job.jobLink = apply;
+          const result = await resolveHiringCafeJob(job);
+          via = result.via || "";
+          if (isEmployerUrl(result.url)) {
+            job.jobLink = result.url;
             linked = true;
           }
         } catch (err) {
           if (err?.stopped) throw err;
         }
-        done += 1;
-        report(
-          `Employer link ${done}/${pending.length} ${linked ? "linked" : "no employer link"} — ${job.company} — ${job.title}`,
-        );
+        return { job, linked, via };
       }),
     );
+    for (const row of results) {
+      done += 1;
+      if (row.linked && row.via === "redirect") viaRedirect += 1;
+      else if (row.linked && row.via === "tab") viaTab += 1;
+      else if (row.linked && row.via === "job-page") viaJobPage += 1;
+      const how = row.linked ? (row.via ? ` via ${row.via}` : "") : "";
+      report(
+        `Employer link ${done}/${pending.length} ${row.linked ? `linked${how}` : "no employer link"} — ${row.job.company} — ${row.job.title}`,
+      );
+    }
   }
+  report(
+    `Hiring Cafe resolve done — redirect ${viaRedirect}, tab ${viaTab}, job-page ${viaJobPage}, failed ${pending.length - viaRedirect - viaTab - viaJobPage}`,
+  );
 }
 
 async function resolveBuiltinJobs(jobs) {
@@ -728,24 +805,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     report(`Already on sheet skipped ${prepared.skippedDuplicates || 0}`);
     report(`${keepers.length} job(s) left after checks`);
     checkStop();
+    const jobSites = Array.isArray(message.jobSites) && message.jobSites.length
+      ? message.jobSites
+      : ["all"];
     const needBuiltin = keepers.filter((job) => job.source === "builtin" && isBuiltinHost(job.jobLink));
     if (needBuiltin.length > 0) {
       report(`Opening apply links for ${needBuiltin.length} Built In job(s)…`);
       await resolveBuiltinJobs(needBuiltin);
     }
     checkStop();
-    const needHiringCafe = keepers.filter(
-      (job) => job.source === "hiringcafe" && isHiringCafeHost(job.jobLink),
-    );
-    if (needHiringCafe.length > 0) {
-      report(`Opening employer links for ${needHiringCafe.length} Hiring Cafe job(s)…`);
-      await resolveHiringCafeJobs(needHiringCafe);
+    const cafeKeepers = keepers.filter((job) => job.source === "hiringcafe");
+    if (cafeKeepers.length > 0) {
+      await resolveHiringCafeJobs(keepers, jobSites);
     }
     checkStop();
     report(`Uploading ${keepers.length} job(s)…`);
-    const jobSites = Array.isArray(message.jobSites) && message.jobSites.length
-      ? message.jobSites
-      : ["all"];
     const uploaded = await postJson(server, message.token, "/upload", {
       profile: message.profile,
       jobSites,

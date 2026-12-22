@@ -12,4 +12,6 @@ export type JobRecord = {
   externalId?: string;
   /** Full-time, Contract, Part-time, … when the source provides it. */
   employmentType?: string;
+  /** Hiring Cafe apply_host (employer ATS host) when known from search JSON. */
+  applyHost?: string;
 };
